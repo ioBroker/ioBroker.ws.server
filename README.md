@@ -52,7 +52,7 @@ webServer.listen(5000);
 -->
 
 ## Changelog
-### **WORK IN PROGRESS**
+### 4.6.0 (2026-12-05)
 
 - (@GermanBluefox) Added: every 5 seconds the server tells the client which of its requests a handler has not answered yet, as `[PONG, 0, 'running', [ids]]`. A client from `@iobroker/ws` 3.2.0 on keeps waiting for them instead of giving up with `'timeout'` after 30 seconds - packing a large vis-2 project into a ZIP on the host took longer than that, and the export stopped without a file (ioBroker.vis-2#760). An older client takes the message for a pong. A request is reported for at most one hour
 
