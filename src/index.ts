@@ -16,6 +16,13 @@ const MESSAGE_TYPES: Record<string, number> = {
 
 const DEBUG = false;
 
+/**
+ * How long the server reports a request to the client as still running. A handler that never calls its callback
+ * would otherwise be reported for the life of the connection; after this time its id is forgotten and the client
+ * gives up on it as it did before.
+ */
+const MAX_RUNNING_REPORT = 3_600_000;
+
 export type SocketEventHandler = (...args: any[]) => void;
 
 export type { WebSocket };
@@ -117,6 +124,8 @@ export class Socket {
     #pingInterval: NodeJS.Timeout | null;
     #lastPong: number = Date.now();
     #customHandler: boolean = false;
+    /** The requests with a callback that a handler has received and not answered yet: id -> since when */
+    readonly #running = new Map<number, number>();
 
     /**
      *
@@ -170,7 +179,9 @@ export class Socket {
             }
             if (Date.now() - this.#lastPong > 15000) {
                 this.close();
+                return;
             }
+            this.#reportRunning();
         }, 5000);
 
         ws.onmessage = (event: MessageEvent): void => {
@@ -202,6 +213,10 @@ export class Socket {
             if (type === MESSAGE_TYPES.CALLBACK) {
                 if (DEBUG) {
                     console.log(name);
+                }
+                // Only a request that a handler takes can be answered, so only such one is reported as running
+                if (this.#handlers[name] || this.#handlers['*']) {
+                    this.#running.set(id, Date.now());
                 }
                 if (this.#handlers[name]) {
                     this.#withCallback(name, false, id, ...args);
@@ -320,7 +335,40 @@ export class Socket {
         }
     }
 
+    /**
+     * Tells the client which of its requests are still being worked on.
+     *
+     * The client calls the callback of a request with `'timeout'` if no answer came within its `callbackTimeout`
+     * (30 seconds by default). A request may take longer than that and still be fine - packing a large project into
+     * a ZIP on the host, for instance - and socket.io, which this server replaced, never gave up on one. A client
+     * that knows this message waits for the requests named in it as long as the connection lives; an older client
+     * takes it for a pong and ignores the list. It goes out every 5 seconds while requests are open, whatever else
+     * the client receives: a client that gets state changes all the time never sends a ping of its own.
+     */
+    #reportRunning(): void {
+        if (!this.#running.size) {
+            return;
+        }
+        const now = Date.now();
+        const ids: number[] = [];
+        for (const [id, since] of this.#running) {
+            if (now - since > MAX_RUNNING_REPORT) {
+                this.#running.delete(id);
+            } else {
+                ids.push(id);
+            }
+        }
+        if (ids.length) {
+            try {
+                this.ws.send(JSON.stringify([MESSAGE_TYPES.PONG, 0, 'running', ids]));
+            } catch {
+                // socket is closing or closed
+            }
+        }
+    }
+
     #responseWithCallback(name: string, id: number, ...args: any[]): void {
+        this.#running.delete(id);
         // error cannot be converted normally, so try to use internal function for it
         if (args && args[0] instanceof Error) {
             args[0] = args[0].toString();
@@ -380,6 +428,7 @@ export class Socket {
             clearInterval(this.#pingInterval);
             this.#pingInterval = null;
         }
+        this.#running.clear();
 
         this.#handlers.disconnect?.forEach(cb => cb.apply(this));
 

@@ -101,4 +101,39 @@ describe('Keep alive', function () {
         assert.strictEqual(client.readyState, 1, 'The connection must still be open');
         assert.strictEqual(client.closeEvent, null);
     });
+
+    it('reports every 5 seconds the requests that a handler has not answered yet, until they are answered', async () => {
+        let answer = null;
+        server = await createTestServer({
+            onConnection: (socket, initDone) => {
+                socket.on('slow', cb => (answer = cb));
+                initDone();
+            },
+        });
+        const client = await server.connectReady();
+        client.autoPong();
+
+        const isRunning = e => Array.isArray(e.frame) && e.frame[0] === MESSAGE_TYPES.PONG && e.frame[2] === 'running';
+
+        client.sendRaw(JSON.stringify([MESSAGE_TYPES.CALLBACK, 77, 'slow', []]));
+        // no handler takes it, so it can never be answered and is not reported
+        client.sendRaw(JSON.stringify([MESSAGE_TYPES.CALLBACK, 78, 'unknown', []]));
+
+        const first = await client.waitForFrame(isRunning, 'the first report', 9000);
+        assert.deepStrictEqual(first, [MESSAGE_TYPES.PONG, 0, 'running', [77]]);
+        const second = await client.waitForFrame(isRunning, 'the second report', 9000);
+        assert.deepStrictEqual(second, [MESSAGE_TYPES.PONG, 0, 'running', [77]]);
+
+        answer(null, 'done');
+        const answered = await client.waitForFrame(
+            e => Array.isArray(e.frame) && e.frame[0] === MESSAGE_TYPES.CALLBACK && e.frame[1] === 77,
+            'the answer',
+        );
+        assert.deepStrictEqual(answered, [MESSAGE_TYPES.CALLBACK, 77, 'slow', [null, 'done']]);
+        const reports = client.frames.filter(isRunning).length;
+
+        await wait(7000);
+        assert.strictEqual(client.frames.filter(isRunning).length, reports, 'An answered request is not reported');
+        assert.strictEqual(client.readyState, 1, 'The connection must still be open');
+    });
 });
