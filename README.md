@@ -66,7 +66,7 @@ Clients that are no browser send no `Origin` and are never refused. A reverse pr
 -->
 
 ## Changelog
-### **WORK IN PROGRESS**
+### 4.7.0 (2026-12-27)
 
 - (@GermanBluefox) Added: the option `checkOrigin` refuses connections from web pages of other hosts
 
