@@ -56,6 +56,7 @@ Messages are JSON arrays: `[type, id, name, args?]`
 | `test/socketApi.js` | `Socket` unit tests against a fake WebSocket (no network) |
 | `test/protocol.js` | Wire protocol over a real connection, incl. malformed frames |
 | `test/connection.js` | Handshake, `___ready___`, missing sid, `use()` middleware, socket properties, disconnect |
+| `test/checkOrigin.js` | Option `checkOrigin`: pages of other hosts are refused, clients without `Origin` are not |
 | `test/serverApi.js` | `SocketIO` class: socket lists, `clientsCount`, broadcast, `close()` |
 | `test/keepAlive.js` | Ping/pong timing — needs real time (~65 s of the total runtime) |
 | `test/integrationClient.js` | Integration against the real `@iobroker/ws` client, driven in Node |

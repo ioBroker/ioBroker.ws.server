@@ -126,6 +126,29 @@ export declare class Socket {
     close(): void;
     disconnect(): void;
 }
+export interface SocketIOOptions {
+    /**
+     * Refuse connections that a web page of another host opens. The browser tells in the `Origin` header where the page
+     * comes from.
+     *
+     * - `true`: only pages from the host name the server is reached at, on any port
+     * - list: additionally pages from these origins (`https://example.com`, `http://example.com:8080`) or host names
+     *   (`example.com`, on any port). `*` allows all of them.
+     * - `false` or not defined: no check
+     *
+     * Clients that are no browser send no `Origin` and are never refused.
+     */
+    checkOrigin?: boolean | string[];
+}
+/**
+ * Check if the web page that sent a request may use the server.
+ *
+ * `X-Forwarded-Host` is trusted here: a web page cannot set headers of a web socket handshake, only a proxy does.
+ *
+ * @param req request of the client
+ * @param allowed further allowed origins (`https://example.com`) or host names (`example.com`), `*` for all
+ */
+export declare function isOriginAllowed(req: IncomingMessage, allowed?: string[]): boolean;
 export declare class SocketIO {
     #private;
     /** This attribute is used to detect ioBroker socket */
@@ -141,7 +164,11 @@ export declare class SocketIO {
             clientsCount: number;
         };
     };
-    constructor(server: HTTPServer | HTTPSServer);
+    /**
+     * @param server web server to attach to
+     * @param options options of the web socket server
+     */
+    constructor(server: HTTPServer | HTTPSServer, options?: SocketIOOptions);
     on(name: string, cb: SocketEventHandler): void;
     off(name: string, cb: SocketEventHandler): void;
     use(cb: (req: IncomingMessage, cb: (err: boolean) => void) => void): SocketIO;

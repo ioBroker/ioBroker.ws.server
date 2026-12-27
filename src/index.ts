@@ -450,6 +450,73 @@ export class Socket {
 
 type IncomingMessageEx = IncomingMessage & { _wsNotAuth?: boolean };
 
+export interface SocketIOOptions {
+    /**
+     * Refuse connections that a web page of another host opens. The browser tells in the `Origin` header where the page
+     * comes from.
+     *
+     * - `true`: only pages from the host name the server is reached at, on any port
+     * - list: additionally pages from these origins (`https://example.com`, `http://example.com:8080`) or host names
+     *   (`example.com`, on any port). `*` allows all of them.
+     * - `false` or not defined: no check
+     *
+     * Clients that are no browser send no `Origin` and are never refused.
+     */
+    checkOrigin?: boolean | string[];
+}
+
+/** The log names a refused origin only once, but does not remember more than so many of them */
+const MAX_REFUSED_ORIGINS = 100;
+
+/** Host name of a URL in the spelling of the browser (lower case, punycode, normalized IPv6), or null */
+function getHostname(url: string): string | null {
+    try {
+        return new URL(url).hostname || null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Check if the web page that sent a request may use the server.
+ *
+ * `X-Forwarded-Host` is trusted here: a web page cannot set headers of a web socket handshake, only a proxy does.
+ *
+ * @param req request of the client
+ * @param allowed further allowed origins (`https://example.com`) or host names (`example.com`), `*` for all
+ */
+export function isOriginAllowed(req: IncomingMessage, allowed?: string[]): boolean {
+    const origin = req.headers.origin;
+    if (!origin) {
+        // not a browser
+        return true;
+    }
+
+    // "null" - a sandboxed iframe, a local file - has no host name and can only be allowed by the list
+    const hostname = getHostname(origin);
+    if (hostname) {
+        const hosts = [req.headers.host, req.headers[':authority'], req.headers['x-forwarded-host']]
+            .flat()
+            .flatMap(host => host?.split(',') || [])
+            .map(host => host.trim())
+            .filter(host => host);
+        if (hosts.some(host => getHostname(`http://${host}`) === hostname)) {
+            return true;
+        }
+    }
+
+    return !!allowed?.some(item => {
+        const entry = item.trim().toLowerCase();
+        if (entry.includes('://')) {
+            // a slash at the end, as in a copied address, does not belong to an origin
+            return entry.replace(/\/+$/, '') === origin.toLowerCase().replace(/\/+$/, '');
+        }
+        return (
+            entry === '*' || entry === origin || (!!hostname && !!entry && getHostname(`http://${entry}`) === hostname)
+        );
+    });
+}
+
 export class SocketIO {
     /** This attribute is used to detect ioBroker socket */
     public ioBroker = true;
@@ -462,6 +529,7 @@ export class SocketIO {
     };
     #socketsList: Socket[] = [];
     #run: ((req: IncomingMessage, cb: (err: boolean) => void) => void)[] = [];
+    readonly #refusedOrigins = new Set<string>();
 
     public sockets: {
         connected: Socket[]; // for socket.io 2.0 compatibility
@@ -472,10 +540,22 @@ export class SocketIO {
         };
     };
 
-    constructor(server: HTTPServer | HTTPSServer) {
+    /**
+     * @param server web server to attach to
+     * @param options options of the web socket server
+     */
+    constructor(server: HTTPServer | HTTPSServer, options?: SocketIOOptions) {
+        const checkOrigin = options?.checkOrigin;
+
         const wss = new WebSocketServer({
             server,
             verifyClient: (info, done): void => {
+                if (checkOrigin && !isOriginAllowed(info.req, Array.isArray(checkOrigin) ? checkOrigin : undefined)) {
+                    this.#reportRefusedOrigin(info.req);
+                    done(false, 403, 'Forbidden');
+                    return;
+                }
+
                 if (this.#run.length) {
                     let responded = 0;
                     const total = this.#run.length;
@@ -655,6 +735,22 @@ export class SocketIO {
         };
 
         this.engine = this.sockets.engine;
+    }
+
+    /** Tell once per origin that it was refused: the page tries it again and again */
+    #reportRefusedOrigin(req: IncomingMessage): void {
+        const origin = (req.headers.origin || '').substring(0, 200);
+        if (this.#refusedOrigins.has(origin) || this.#refusedOrigins.size >= MAX_REFUSED_ORIGINS) {
+            return;
+        }
+        this.#refusedOrigins.add(origin);
+        const host = (req.headers.host || '').substring(0, 200);
+        this.#handlers.error?.forEach(cb =>
+            cb(
+                'error',
+                `connection from the web page ${JSON.stringify(origin)} to ${JSON.stringify(host)} refused: not an allowed origin`,
+            ),
+        );
     }
 
     on(name: string, cb: SocketEventHandler): void {

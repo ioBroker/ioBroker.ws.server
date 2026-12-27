@@ -292,6 +292,7 @@ class TestClient {
  * @param options.onConnection handler installed for the "connection" event. Default: call `initDone()`
  * @param options.noConnectionHandler do not install a "connection" handler at all
  * @param options.use middlewares registered via `socketServer.use()`
+ * @param options.socketOptions options of the `SocketIO` constructor
  */
 async function createTestServer(options = {}) {
     /** All sockets the server created, in order of connection */
@@ -313,7 +314,7 @@ async function createTestServer(options = {}) {
         socket.on('close', () => rawSockets.delete(socket));
     });
 
-    const socketServer = new SocketIO(webServer);
+    const socketServer = new SocketIO(webServer, options.socketOptions);
     socketServer.on('error', (name, error) => errors.push({ name, error: error?.message || error }));
 
     for (const middleware of options.use || []) {

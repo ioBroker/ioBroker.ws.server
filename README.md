@@ -46,12 +46,30 @@ socketServer.on('error', (e, details) => console.error(`Server error: ${e}${deta
 webServer.listen(5000);
 ```
 
+### Web pages of other hosts
+
+With the option `checkOrigin` the server only accepts web pages that come from the host name it is reached at:
+
+```js
+// only pages from the same host name, on any port
+const socketServer = new SocketIO(webServer, { checkOrigin: true });
+
+// additionally pages from these origins or host names
+const socketServer = new SocketIO(webServer, { checkOrigin: ['https://iobroker.example.com', 'my-panel'] });
+```
+
+Clients that are no browser send no `Origin` and are never refused. A reverse proxy must pass on the original host name in `Host` or `X-Forwarded-Host`, or its public address must be in the list. The check does not replace the authentication.
+
 <!--
 	Placeholder for the next version (at the beginning of the line):
 	### **WORK IN PROGRESS**
 -->
 
 ## Changelog
+### **WORK IN PROGRESS**
+
+- (@GermanBluefox) Added: the option `checkOrigin` refuses connections from web pages of other hosts
+
 ### 4.6.0 (2026-12-05)
 
 - (@GermanBluefox) Added: every 5 seconds the server tells the client which of its requests a handler has not answered yet, as `[PONG, 0, 'running', [ids]]`. A client from `@iobroker/ws` 3.2.0 on keeps waiting for them instead of giving up with `'timeout'` after 30 seconds - packing a large vis-2 project into a ZIP on the host took longer than that, and the export stopped without a file (ioBroker.vis-2#760). An older client takes the message for a pong. A request is reported for at most one hour
